@@ -123,7 +123,7 @@
         "call" : {
           "map" : {
             "param.sftpName" : "in.sftpServerName",
-            "param.remoteFileName" : "in.fileToDownload.name"
+            "param.remoteFileName" : "in.remoteFileName"
           }
         },
         "output" : {
@@ -227,15 +227,15 @@
     }, {
       "id" : "f21",
       "type" : "HtmlDialogMethodStart",
-      "name" : "downloadFile(FileData)",
+      "name" : "downloadFile(String)",
       "config" : {
         "signature" : "downloadFile",
         "input" : {
           "params" : [
-            { "name" : "file", "type" : "com.axonivy.connector.sftp.service.SftpClientService.FileData", "desc" : "" }
+            { "name" : "remoteFileName", "type" : "String", "desc" : "" }
           ],
           "map" : {
-            "out.fileToDownload" : "param.file"
+            "out.remoteFileName" : "param.remoteFileName"
           }
         },
         "result" : {
@@ -265,10 +265,9 @@
             "import com.axonivy.connector.sftp.service.SftpClientService.FileData;",
             "import java.util.ArrayList;",
             "",
-            "",
-            "List listFilesOnly = new ArrayList();",
-            "for(FileData file: in.listRemoteFiles) {",
-            "  if(file.file) {",
+            "java.util.List<FileData> listFilesOnly = new ArrayList<FileData>();",
+            "for (FileData file : in.listRemoteFiles) {",
+            "  if (file.isFile()) {",
             "    listFilesOnly.add(file);",
             "  }",
             "}",
