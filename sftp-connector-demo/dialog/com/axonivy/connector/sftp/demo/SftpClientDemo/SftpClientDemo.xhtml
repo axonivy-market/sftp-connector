@@ -58,7 +58,7 @@
 									<p:commandButton value="Download" ajax="false" onclick="PrimeFaces.monitorDownload(start, stop);"
 											icon="fa fa-download" styleClass="p-mr-2"
 											update="downloadMessages">
-										<p:fileDownload value="#{logic.downloadFile(file.name)}"/>
+										<p:fileDownload value="#{logic.downloadFile(file)}"/>
 									</p:commandButton>
 								</p:column>
 							</p:dataTable>
