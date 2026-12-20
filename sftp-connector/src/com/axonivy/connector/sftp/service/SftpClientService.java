@@ -78,7 +78,7 @@ public class SftpClientService implements AutoCloseable {
 			if (StringUtils.isEmpty(baseLocalDirStr)) {
 				throw new IOException("Security validation is enabled (enforcePathRestrictions=true) but baseLocalDir is not configured. ");
 			}
-			baseLocalDir = Paths.get(baseLocalDirStr);
+			baseLocalDir = Paths.get(baseLocalDirStr).toAbsolutePath().normalize();
 		}
 		int port = 22;
 		try {
@@ -255,17 +255,18 @@ public class SftpClientService implements AutoCloseable {
 	 * Uploads a file. If the file is already existing in the remote directory, it
 	 * will be overwritten.
 	 * 
-	 * @param localSrcFilePath  the local source file name, absolute or relative to
-	 *                          the current local directory.
+	 * @param localSrcFilePath  the local source file name. Relative paths use
+	 *                          {@code baseLocalDir} when restrictions are enabled,
+	 *                          or the current local directory otherwise.
 	 * @param remoteDstFilePath the remote destination file name, absolute or
 	 *                          relative to the current remote directory.
 	 * @throws IOException
 	 */
 	public void uploadFile(String localSrcFilePath, String remoteDstFilePath) throws IOException {
-		validateLocalPath(localSrcFilePath, baseLocalDir);
+		String localSource = resolveLocalPath(localSrcFilePath);
 		validateRemotePath(remoteDstFilePath);
 		try {
-			channel.put(localSrcFilePath, remoteDstFilePath);
+			channel.put(localSource, remoteDstFilePath);
 		} catch (SftpException ex) {
 			throw new IOException(ex);
 		}
@@ -295,15 +296,16 @@ public class SftpClientService implements AutoCloseable {
 	 * 
 	 * @param remoteSrcFilePath the source file name, relative to the current remote
 	 *                          directory.
-	 * @param localDstFilePath  the destination file name, relative to the current
-	 *                          local directory.
+	 * @param localDstFilePath  the local destination file name. Relative paths use
+	 *                          {@code baseLocalDir} when restrictions are enabled,
+	 *                          or the current local directory otherwise.
 	 * @throws IOException
 	 */
 	public void downloadFile(String remoteSrcFilePath, String localDstFilePath) throws IOException {
 		validateRemotePath(remoteSrcFilePath);
-		validateLocalPath(localDstFilePath, baseLocalDir);
+		String localDestination = resolveLocalPath(localDstFilePath);
 		try {
-			channel.get(remoteSrcFilePath, localDstFilePath);
+			channel.get(remoteSrcFilePath, localDestination);
 		} catch (SftpException ex) {
 			throw new IOException(ex);
 		}
@@ -380,8 +382,7 @@ public class SftpClientService implements AutoCloseable {
 	 * @param sourcePath
 	 */
 	public void uploadAllFiles(String sourcePath) {
-		validateLocalPath(sourcePath, baseLocalDir);
-		File sourceFile = new File(sourcePath);
+		File sourceFile = new File(resolveLocalPath(sourcePath));
 		File[] files = sourceFile.listFiles();
 		for (File f : files) {
 			if (f.isFile() && !f.getName().startsWith(CURRENT_DIR_REFERENCE)) { // Copy if it is a file
@@ -428,21 +429,20 @@ public class SftpClientService implements AutoCloseable {
 	 * @param destinationPath
 	 */
 	public void downloadAllFiles(String sourcePath, String destinationPath) {
-		validateLocalPath(destinationPath, baseLocalDir);
-		List<FileData> fileAndFolderList = getFileDataList(sourcePath); // Let list of folder content
-		// Iterate through list of folder content
-		for (FileData item : fileAndFolderList) {
-			if (!item.isDirectory) { // Check if it is a file (not a directory)
-				try { // Download file from source (source filename, destination filename)
-					downloadFile(sourcePath + PATHSEPARATOR + item.name, destinationPath + PATHSEPARATOR + item.name);
+		String localDirectory = resolveLocalPath(destinationPath);
+		for (FileData item : getFileDataList(sourcePath)) {
+			String remoteChild = sourcePath + PATHSEPARATOR + item.name;
+			String localChild = localDirectory + PATHSEPARATOR + item.name;
+			if (!item.isDirectory) {
+				try {
+					downloadFile(remoteChild, localChild);
 				} catch (IOException e) {
 					LOG.error("Error occured while downloading", e);
 				}
 			} else if (!(CURRENT_DIR_REFERENCE.equals(item.name) || PARENT_DIR_REFERENCE.equals(item.name))) {
-				// Empty folder copy
-				new File(destinationPath + PATHSEPARATOR + item.name).mkdirs();
-				// Enter found folder on server to read its contents and create locally
-				downloadAllFiles(sourcePath + PATHSEPARATOR + item.name, destinationPath + PATHSEPARATOR + item.name);
+				String localChildDirectory = resolveLocalPath(localChild);
+				new File(localChildDirectory).mkdirs();
+				downloadAllFiles(remoteChild, localChildDirectory);
 			}
 		}
 	}
@@ -465,24 +465,15 @@ public class SftpClientService implements AutoCloseable {
 		}
 	}
 
-	/**
-	 * Validates a local file path to prevent directory traversal attacks.
-	 * Uses Java NIO Path API to resolve, normalize, and validate the path
-	 * stays within the base directory. This prevents attacks like ../../../etc/passwd.
-	 * 
-	 * @param userPath the user-supplied local file path
-	 * @param baseDir the base directory that userPath must not escape from
-	 * @return the validated absolute path
-	 * @throws SecurityException if path attempts to traverse outside baseDir
-	 */
-	private void validateLocalPath(String userPath, Path baseDir) throws SecurityException {
+	private String resolveLocalPath(String userPath) {
 		if (!enforcePathRestrictions) {
-			return;
+			return userPath;
 		}
-		Path resolved = baseDir.resolve(userPath).normalize().toAbsolutePath();
-		if (!resolved.startsWith(baseDir.toAbsolutePath())) {
+		Path resolved = baseLocalDir.resolve(userPath).normalize();
+		if (!resolved.startsWith(baseLocalDir)) {
 			throw new SecurityException("Path traversal blocked: " + userPath);
 		}
+		return resolved.toString();
 	}
 
 	/**
